@@ -15,7 +15,12 @@ It uses a **Retrieval-Augmented Generation (RAG)** pipeline combined with a **lo
 * 🧩 Clean UI with real-time responses
 
 ---
+## Preview :- 
+<img width="1919" height="877" alt="image" src="https://github.com/user-attachments/assets/bbb7ba7f-63ac-43ff-8798-4970f9a88a4a" />
+<img width="1919" height="888" alt="image" src="https://github.com/user-attachments/assets/72305b57-ca82-4aaf-b279-3b920b579911" />
+<img width="1531" height="867" alt="Screenshot 2026-03-27 000045" src="https://github.com/user-attachments/assets/f601ad06-d2c8-4b2e-afec-99a2d85ea718" />
 
+---
 ## 🏗️ Tech Stack
 
 ### 🔹 Backend
