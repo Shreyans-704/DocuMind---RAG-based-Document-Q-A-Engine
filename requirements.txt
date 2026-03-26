@@ -1,0 +1,43 @@
+fastapi==0.104.1
+uvicorn==0.24.0
+python-multipart==0.0.6
+pydantic==2.5.0
+pydantic-settings==2.1.0
+python-dotenv==1.0.0
+
+# Phase 2: File upload and PDF parsing
+pdfplumber==0.10.3
+pdf2image==1.16.3
+aiofiles==23.2.1
+
+# Phase 3: Text chunking and embeddings
+langchain==0.1.5
+langchain-text-splitters==0.0.1
+
+# Phase 4: Vector embeddings and ChromaDB
+chromadb==0.4.21
+sentence-transformers==3.0.1
+
+# Local LLM (Ollama - Phi 3)
+ollama==0.1.25
+requests==2.31.0
+
+# Phase 8: PostgreSQL database persistence
+sqlalchemy==2.0.23
+psycopg2-binary==2.9.9
+
+# Phase 9: JWT authentication
+python-jose==3.3.0
+passlib==1.7.4
+python-multipart==0.0.6
+bcrypt==4.1.1
+
+# Phase 10: Redis caching
+redis==5.0.1
+
+# Phase 11: Streaming responses
+tiktoken==0.5.2
+
+# Testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
