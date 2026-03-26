@@ -22,6 +22,9 @@ sentence-transformers==3.0.1
 ollama==0.1.25
 requests==2.31.0
 
+# Cloud LLM (Google Gemini API)
+google-generativeai==0.3.1
+
 # Phase 8: PostgreSQL database persistence
 sqlalchemy==2.0.23
 psycopg2-binary==2.9.9

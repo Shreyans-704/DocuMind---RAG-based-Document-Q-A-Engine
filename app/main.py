@@ -53,6 +53,29 @@ app.include_router(query_routes.router)
 app.include_router(admin_routes.router)
 
 
+# 🚀 Hybrid LLM Health Check Endpoint
+@app.get("/health")
+async def health_check():
+    """
+    Health check endpoint that includes LLM configuration.
+    Useful for deployment monitoring and debugging.
+    """
+    from app.services.llm_service import get_current_mode, check_connection
+    
+    is_healthy = check_connection()
+    
+    return {
+        "status": "healthy",
+        "version": settings.api_version,
+        "environment": settings.env,
+        "llm": {
+            "healthy": is_healthy,
+            "mode": get_current_mode(),
+            "service": "Ollama (Phi-3)" if get_current_mode() == "local" else "Gemini API",
+        },
+    }
+
+
 @app.on_event("startup")
 async def startup_event():
     """
@@ -61,6 +84,21 @@ async def startup_event():
     """
     logger.info(f"🚀 DocuMind Backend started in {settings.env} mode")
     logger.info(f"📍 API docs available at: http://{settings.host}:{settings.port}/docs")
+    
+    # 🚀 Hybrid LLM Initialization
+    from app.services.llm_service import get_current_mode, check_connection
+    try:
+        mode = get_current_mode()
+        is_healthy = check_connection()
+        if mode == "local":
+            logger.info("✅ [LLM] Using LOCAL Ollama (Phi-3) - Zero cost, unlimited queries")
+        else:
+            logger.info("✅ [LLM] Using CLOUD Gemini API - Production-ready, API key required")
+        
+        if not is_healthy:
+            logger.warning(f"⚠️  [LLM] {mode.upper()} LLM service appears unreachable. Check configuration.")
+    except Exception as e:
+        logger.warning(f"⚠️  [LLM] Could not initialize LLM service: {str(e)}")
     
     # Phase 8: Initialize PostgreSQL database
     try:

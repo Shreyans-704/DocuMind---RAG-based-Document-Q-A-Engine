@@ -12,7 +12,7 @@ from typing import AsyncGenerator, Dict, Optional, List
 from app.core.config import get_settings
 from app.services.embedding_service import create_query_embedding
 from app.services.vector_service import retrieve_chunks
-from app.services.local_llm_service import stream_answer
+from app.services.llm_service import stream_answer
 
 logger = logging.getLogger(__name__)
 

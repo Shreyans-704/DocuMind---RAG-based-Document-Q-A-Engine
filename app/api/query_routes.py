@@ -24,7 +24,7 @@ from app.services.streaming_service import (
 )
 from app.services.embedding_service import create_query_embedding
 from app.services.vector_service import retrieve_chunks
-from app.services.local_llm_service import stream_answer
+from app.services.llm_service import stream_answer
 from app.core.database import get_db
 from app.core.auth_dependencies import get_current_user, get_current_user_optional
 from app.core.config import get_settings

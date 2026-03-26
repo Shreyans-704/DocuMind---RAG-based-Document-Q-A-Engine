@@ -11,7 +11,7 @@ from app.services.pdf_service import extract_text
 from app.services.chunk_service import split_text
 from app.services.embedding_service import create_query_embedding
 from app.services.vector_service import store_chunks, retrieve_chunks
-from app.services.local_llm_service import generate_answer_sync as generate_answer
+from app.services.llm_service import generate_answer_sync as generate_answer
 
 logger = logging.getLogger(__name__)
 DEFAULT_COLLECTION = "documents"
