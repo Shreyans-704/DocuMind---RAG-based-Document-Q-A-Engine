@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: documind-backend
+    plan: free
+    runtime: python-3.11
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    envVars:
+      - key: USE_LOCAL
+        value: "false"
+      - key: GEMINI_API_KEY
+        sync: false
