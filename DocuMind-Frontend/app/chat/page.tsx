@@ -15,12 +15,10 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
 
-  // Check if selected document is ready
   useEffect(() => {
-    if (!selectedDocument) {
-      // Use startTransition or just set when document changes
-      return;
-    }
+    if (!selectedDocument) return;
+
+    let interval;
 
     const checkStatus = async () => {
       try {
@@ -31,10 +29,14 @@ export default function ChatPage() {
       }
     };
 
-    checkStatus();
-    const interval = setInterval(checkStatus, 5000);
+    // ✅ Run ONLY in browser (prevents Vercel build issues)
+    if (typeof window !== "undefined") {
+      checkStatus();
+      interval = setInterval(checkStatus, 5000);
+    }
+
     return () => {
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
       setIsReady(false);
     };
   }, [selectedDocument]);
