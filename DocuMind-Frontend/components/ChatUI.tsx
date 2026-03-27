@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useEffect, useState } from 'react';
-import { ChatMessage } from '@/lib/types';
+import { ChatMessage } from '../lib/types';
 
 interface ChatUIProps {
   messages: ChatMessage[];

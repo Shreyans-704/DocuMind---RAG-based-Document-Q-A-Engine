@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { useUpload } from '@/lib/hooks';
-import { Document } from '@/lib/types';
+import { useUpload } from '../lib/hooks';
+import { Document } from '../lib/types';
 
 interface FileUploadProps {
   onUploadComplete?: (documents: Document[]) => void;

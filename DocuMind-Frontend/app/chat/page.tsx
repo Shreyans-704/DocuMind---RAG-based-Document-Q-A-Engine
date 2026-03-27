@@ -2,10 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ChatUI, DocumentSelector } from '@/components';
-import { useChat } from '@/lib/hooks';
-import { Document } from '@/lib/types';
-import api from '@/lib/api';
+import { ChatUI, DocumentSelector } from '../../components';
+import { useChat } from '../../lib/hooks';
+import { Document } from '../../lib/types';
+import api from '../../lib/api';
 
 export default function ChatPage() {
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);

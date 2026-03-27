@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Document } from '@/lib/types';
-import api from '@/lib/api';
+import { Document } from '../lib/types';
+import api from '../lib/api';
 
 interface DocumentSelectorProps {
   onSelectDocument: (document: Document | null) => void;

@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { FileUpload } from '@/components';
-import { DocumentSelector } from '@/components/DocumentSelector';
-import { Document } from '@/lib/types';
+import { FileUpload } from '../../components';
+import { DocumentSelector } from '../../components/DocumentSelector';
+import { Document } from '../../lib/types';
 
 export default function UploadPage() {
   const [uploadedDocuments, setUploadedDocuments] = useState<Document[]>([]);
