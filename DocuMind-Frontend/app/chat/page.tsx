@@ -18,8 +18,6 @@ export default function ChatPage() {
   useEffect(() => {
     if (!selectedDocument) return;
 
-    let interval;
-
     const checkStatus = async () => {
       try {
         const doc = await api.getDocument(selectedDocument.id);
@@ -29,16 +27,9 @@ export default function ChatPage() {
       }
     };
 
-    // ✅ Run ONLY in browser (prevents Vercel build issues)
-    if (typeof window !== "undefined") {
-      checkStatus();
-      interval = setInterval(checkStatus, 5000);
-    }
+    // Only run once when document selected
+    checkStatus();
 
-    return () => {
-      if (interval) clearInterval(interval);
-      setIsReady(false);
-    };
   }, [selectedDocument]);
 
   const handleSelectDocument = (doc: Document | null) => {
