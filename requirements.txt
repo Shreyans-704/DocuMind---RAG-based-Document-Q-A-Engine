@@ -11,7 +11,7 @@ aiofiles==23.2.1
 
 # Phase 3: Text chunking and embeddings
 langchain==0.1.5
-langchain-text-splitters==0.0.1
+langsmith==0.0.92
 
 # Phase 4: Vector embeddings and ChromaDB
 chromadb==0.4.21
