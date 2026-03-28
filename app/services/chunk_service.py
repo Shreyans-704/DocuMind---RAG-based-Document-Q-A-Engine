@@ -3,7 +3,7 @@ Chunking service for DocuMind.
 Provides a single entry point to split long text into reusable chunks.
 """
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain.text_splitter import RecursiveCharacterTextSplitter
 from typing import List, Tuple
 import logging
 
