@@ -14,6 +14,7 @@ from app.api import query_routes
 from app.api import admin_routes
 from app.api import auth_routes
 import logging
+import asyncio
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -71,23 +72,39 @@ async def health_check():
         "llm": {
             "healthy": is_healthy,
             "mode": get_current_mode(),
-            "service": "Ollama (Phi-3)" if get_current_mode() == "local" else "Gemini API",
+            "service": "Gemini API",
         },
     }
 
 
-@app.on_event("startup")
-async def startup_event():
-    """
-    Application startup event handler.
-    Runs once when the application starts.
-    """
-    logger.info(f"🚀 DocuMind Backend started in {settings.env} mode")
-    logger.info(f"📍 API docs available at: http://{settings.host}:{settings.port}/docs")
-    
-    # 🚀 Hybrid LLM Initialization
-    from app.services.llm_service import get_current_mode, check_connection
+async def _async_init_db():
+    """Initialize database asynchronously in the background."""
     try:
+        logger.info("[STARTUP] Initializing PostgreSQL database...")
+        init_db()
+        logger.info("✅ [STARTUP] PostgreSQL database initialized successfully")
+    except Exception as e:
+        logger.error(f"❌ [STARTUP] Failed to initialize database: {str(e)}", exc_info=True)
+
+
+async def _async_init_redis():
+    """Initialize Redis asynchronously in the background."""
+    if settings.redis_enabled:
+        try:
+            logger.info("[STARTUP] Initializing Redis cache...")
+            redis_client = get_redis_client()
+            if redis_client:
+                logger.info("✅ [STARTUP] Redis cache initialized successfully")
+            else:
+                logger.warning("⚠️  [STARTUP] Redis cache not available - caching disabled")
+        except Exception as e:
+            logger.warning(f"⚠️  [STARTUP] Redis initialization failed: {str(e)}")
+
+
+async def _async_check_llm():
+    """Check LLM health asynchronously in the background."""
+    try:
+        from app.services.llm_service import get_current_mode, check_connection
         mode = get_current_mode()
         is_healthy = check_connection()
         if mode == "local":
@@ -99,28 +116,24 @@ async def startup_event():
             logger.warning(f"⚠️  [LLM] {mode.upper()} LLM service appears unreachable. Check configuration.")
     except Exception as e:
         logger.warning(f"⚠️  [LLM] Could not initialize LLM service: {str(e)}")
+
+
+@app.on_event("startup")
+async def startup_event():
+    """
+    Application startup event handler.
+    Runs once when the application starts.
+    This event MUST NOT block - port must open immediately!
+    """
+    logger.info(f"🚀 DocuMind Backend started in {settings.env} mode")
+    logger.info(f"📍 API docs available at: http://{settings.host}:{settings.port}/docs")
+    logger.info("⚡ Server is READY to accept requests")
     
-    # Phase 8: Initialize PostgreSQL database
-    try:
-        logger.info("[STARTUP] Initializing PostgreSQL database...")
-        init_db()
-        logger.info("✅ [STARTUP] PostgreSQL database initialized successfully")
-    except Exception as e:
-        logger.error(f"❌ [STARTUP] Failed to initialize database: {str(e)}", exc_info=True)
-        # Continue anyway - application can still run with in-memory storage
-    
-    # Phase 10: Initialize Redis cache
-    if settings.redis_enabled:
-        try:
-            logger.info("[STARTUP] Initializing Redis cache...")
-            redis_client = get_redis_client()
-            if redis_client:
-                logger.info("✅ [STARTUP] Redis cache initialized successfully")
-            else:
-                logger.warning("⚠️  [STARTUP] Redis cache not available - caching disabled")
-        except Exception as e:
-            logger.warning(f"⚠️  [STARTUP] Redis initialization failed: {str(e)}")
-            logger.info("Continuing without caching - queries will be processed normally")
+    # Fire-and-forget background initialization tasks
+    # These run asynchronously WITHOUT blocking the port
+    asyncio.create_task(_async_init_db())
+    asyncio.create_task(_async_init_redis())
+    asyncio.create_task(_async_check_llm())
 
 
 @app.on_event("shutdown")
