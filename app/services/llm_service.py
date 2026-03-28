@@ -1,56 +1,40 @@
 """
-🚀 Hybrid LLM Service - Intelligent routing between Local & Cloud LLMs
+🚀 Gemini API LLM Service - Cloud-based LLM for DocuMind
 
 📝 Architecture:
-- USE_LOCAL=true  → Ollama (Local development, zero cost, unlimited)
-- USE_LOCAL=false → Gemini API (Cloud deployment, production-ready)
+- Always uses Google Gemini API for production-ready responses
 
 🔧 Usage:
 from app.services.llm_service import generate_answer_sync, stream_answer
 
 ✅ Environment Variables:
-- USE_LOCAL: "true" (default) or "false"
-- GEMINI_API_KEY: Required when USE_LOCAL=false
+- GEMINI_API_KEY: Required (set on Render)
 """
 
 import logging
-import os
-from typing import AsyncGenerator
 
 logger = logging.getLogger(__name__)
 
-# Configuration
-USE_LOCAL = os.getenv("USE_LOCAL", "true").lower() == "true"
+# Always use Gemini API
+from app.services.gemini_service import (
+    generate_answer_sync,
+    stream_answer,
+    check_gemini_connection as check_connection,
+)
 
-logger.info(f"🔧 Hybrid LLM Mode: {'LOCAL (Ollama)' if USE_LOCAL else 'CLOUD (Gemini API)'}")
-
-# Import appropriate service based on configuration
-if USE_LOCAL:
-    from app.services.local_llm_service import (
-        generate_answer_sync,
-        stream_answer,
-        check_ollama_connection as check_connection,
-    )
-    logger.info("✅ Using LOCAL Ollama service")
-else:
-    from app.services.gemini_service import (
-        generate_answer_sync,
-        stream_answer,
-        check_gemini_connection as check_connection,
-    )
-    logger.info("✅ Using CLOUD Gemini API service")
+logger.info("✅ Using Google Gemini API service")
 
 
 def get_current_mode() -> str:
-    """Return current LLM mode (local or cloud)"""
-    return "local" if USE_LOCAL else "cloud"
+    """Return current LLM mode"""
+    return "cloud"
 
 
 async def health_check() -> dict:
-    """Check health of configured LLM service"""
+    """Check health of Gemini API service"""
     is_healthy = check_connection()
     return {
         "healthy": is_healthy,
         "mode": get_current_mode(),
-        "service": "Ollama (Phi-3)" if USE_LOCAL else "Gemini API",
+        "service": "Gemini API",
     }
