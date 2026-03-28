@@ -1,53 +1,56 @@
 """
 Embedding service for DocuMind.
-Centralized entry points for generating embeddings for documents and queries.
+Uses ChromaDB's built-in DefaultEmbeddingFunction (lightweight, no torch/transformers).
 """
 
 import logging
 from typing import List
-from sentence_transformers import SentenceTransformer
+from chromadb.utils import embedding_functions
 
 logger = logging.getLogger(__name__)
 
-# Singleton model cache
-_embeddings_model: SentenceTransformer | None = None
-_MODEL_NAME = "all-MiniLM-L6-v2"
+# Use ChromaDB's lightweight DefaultEmbeddingFunction
+# This doesn't require torch, transformers, or any GPU packages
+_embeddings_model = None
 
 
-def _get_model() -> SentenceTransformer:
+def _get_model():
+    """Get or initialize the embedding function."""
     global _embeddings_model
     if _embeddings_model is not None:
         return _embeddings_model
 
     try:
-        logger.info("Loading embedding model: %s", _MODEL_NAME)
-        _embeddings_model = SentenceTransformer(_MODEL_NAME)
-        logger.info("Embedding model initialized")
+        logger.info("Loading ChromaDB DefaultEmbeddingFunction...")
+        _embeddings_model = embedding_functions.DefaultEmbeddingFunction()
+        logger.info("✅ Embedding function initialized (lightweight, no torch needed)")
         return _embeddings_model
     except Exception as exc:
-        logger.error("Failed to load embedding model: %s", exc)
-        raise RuntimeError(f"Failed to load embedding model: {exc}") from exc
+        logger.error("Failed to load embedding function: %s", exc)
+        raise RuntimeError(f"Failed to load embedding function: {exc}") from exc
 
 
 def create_embeddings(texts: List[str]) -> List[List[float]]:
     """
     Create embeddings for a list of text chunks.
+    Uses ChromaDB's DefaultEmbeddingFunction (lightweight).
     """
     if not texts:
         raise ValueError("Texts list cannot be empty")
 
-    model = _get_model()
-    embeddings = model.encode(texts, convert_to_tensor=False)
-    return [emb.tolist() if hasattr(emb, "tolist") else list(emb) for emb in embeddings]
+    embedding_fn = _get_model()
+    embeddings = embedding_fn(texts)
+    return embeddings
 
 
 def create_query_embedding(query: str) -> List[float]:
     """
     Create a single embedding for a query string.
+    Uses ChromaDB's DefaultEmbeddingFunction (lightweight).
     """
     if not query or not isinstance(query, str):
         raise ValueError("Query must be a non-empty string")
 
-    model = _get_model()
-    embedding = model.encode(query, convert_to_tensor=False)
-    return embedding.tolist() if hasattr(embedding, "tolist") else list(embedding)
+    embedding_fn = _get_model()
+    embedding = embedding_fn([query])[0]  # Get first result from batch
+    return embedding
