@@ -5,6 +5,8 @@ It uses a **Retrieval-Augmented Generation (RAG)** pipeline combined with a **lo
 
 ---
 
+## Live website :- https://docu-mind-rag-based-document-q-a-engine-371nybwer.vercel.app/upload
+
 ## 🚀 Features
 
 * 📄 Upload and process PDF documents
