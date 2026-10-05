@@ -5,7 +5,7 @@ It uses a **Retrieval-Augmented Generation (RAG)** pipeline combined with a **lo
 
 ---
 
-## Live website :- https://docu-mind-rag-based-document-q-a-engine-371nybwer.vercel.app/upload
+## Live website :- https://docu-mind-rag-based-document-q-a-en.vercel.app/upload
 
 ## 🚀 Features
 
