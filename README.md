@@ -1,41 +1,66 @@
-# DocuMind — RAG-based Document Q&A Engine
+# 🧠 DocuMind – AI-Powered Document Q&A Engine
 
-Upload PDFs, ask questions in natural language, and get grounded answers streamed token-by-token with page-level sources.
+DocuMind is a full-stack AI application that allows users to upload PDF documents and ask questions about them in natural language.
+It uses a **Retrieval-Augmented Generation (RAG)** pipeline combined with a **local LLM (Ollama + Phi-3)** to provide accurate, context-based answers — without relying on paid APIs.
 
-## Architecture (actual)
+---
 
-| Layer | Technology | Host |
-|---|---|---|
-| Frontend | Next.js 14 / React 18 | Vercel |
-| Backend | FastAPI (Python 3.11) | Render |
-| Database | PostgreSQL (SQLAlchemy) | Render PostgreSQL |
-| Vector store | ChromaDB `PersistentClient` | Local dir `./data/chroma_db` |
-| Embeddings | Chroma `DefaultEmbeddingFunction` (ONNX MiniLM-L6-V2, 384-dim, local, no API key) | in-process |
-| LLM (production) | Google Gemini (`GEMINI_MODEL`, default `gemini-3.8-flash`) | Google API |
-| LLM (optional local) | Ollama (`LLM_PROVIDER=ollama`, local dev only) | localhost |
+## 🚀 Features
 
-> Local-only legacy: earlier docs mentioned FAISS and Ollama-as-production. The production path is **ChromaDB + Gemini** above. Ollama remains available only as an opt-in local provider.
+* 📄 Upload and process PDF documents
+* 💬 Ask questions in natural language
+* 🧠 Context-aware answers using RAG
+* ⚡ Fully local AI (no API cost, no quota limits)
+* 🔍 Semantic search using vector embeddings
+* 🧩 Clean UI with real-time responses
 
-## RAG flow
+---
+## Preview :- 
+<img width="1919" height="877" alt="image" src="https://github.com/user-attachments/assets/bbb7ba7f-63ac-43ff-8798-4970f9a88a4a" />
+<img width="1919" height="888" alt="image" src="https://github.com/user-attachments/assets/72305b57-ca82-4aaf-b279-3b920b579911" />
+<img width="1531" height="867" alt="Screenshot 2026-03-27 000045" src="https://github.com/user-attachments/assets/f601ad06-d2c8-4b2e-afec-99a2d85ea718" />
 
+---
+## 🏗️ Tech Stack
+
+### 🔹 Backend
+
+* Python
+* FastAPI
+* LangChain
+* FAISS (Vector Database)
+* Ollama (Phi-3 local LLM)
+
+### 🔹 Frontend
+
+* HTML / CSS / JavaScript (or React if used)
+
+---
+
+## 🧠 How It Works
+
+1. User uploads a PDF
+2. Document is split into chunks
+3. Chunks are converted into embeddings
+4. Stored in vector database (FAISS)
+5. User asks a question
+6. Relevant chunks are retrieved
+7. Local LLM (Phi-3 via Ollama) generates answer based on context
+
+---
+
+## ⚙️ Installation & Setup
+
+### 🔹 1. Clone the repository
+
+```bash
+git clone https://github.com/Shreyans-704/DocuMind---RAG-based-Document-Q-A-Engine.git
+cd DocuMind---RAG-based-Document-Q-A-Engine
 ```
-PDF
-→ page-aware text extraction (pdfplumber, 1-based page numbers)
-→ per-page chunking (RecursiveCharacterTextSplitter, 500 chars / 100 overlap)
-→ explicit 384-dim ONNX embeddings (same function for docs AND queries)
-→ ChromaDB upsert with metadata {document_id, chunk_index, page, filename}
-→ query embedding → similarity retrieval (doc_id-filtered)
-→ relevance gate (RAG_MIN_SIMILARITY, default 0.35)
-→ grounded context ([Source N | Page P | file] blocks)
-→ grounded Gemini prompt (answer ONLY from context, exact refusal otherwise)
-→ sync answer (/ask) or token stream (/stream)
-```
 
-Below-threshold queries **never call Gemini** and receive: *"I couldn't find information about that in the uploaded document."*
+---
 
-## Quick start (local development)
-
-Prerequisites: Python 3.11+, Node.js 18+, (optional) local PostgreSQL/Redis.
+### 🔹 2. Setup Backend
 
 ```bash
 # 1. Backend
