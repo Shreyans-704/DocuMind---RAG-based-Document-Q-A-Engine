@@ -21,6 +21,7 @@ from app.services.chunk_service import get_chunks, get_chunk_stats, list_all_chu
 from app.services.embedding_service import create_query_embedding
 from app.services.vector_service import retrieve_chunks, collection_stats
 from app.services.rag_service import ingest_document, generate_doc_id
+from app.services.vector_service import delete_doc_chunks
 from app.services.document_db_service import (
     create_document,
     update_document_status,
@@ -46,29 +47,30 @@ MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
 # Track document processing status (doc_id -> status)
 
 
-def validate_file(filename: str, file_size: int) -> tuple[bool, str]:
+def validate_file(filename: str, file_size: int) -> tuple[bool, str, int]:
     """
-    Validate uploaded file.
+    Validate uploaded file against the single authoritative limit MAX_FILE_SIZE.
 
     Args:
         filename: Name of the file
-        file_size: Size of the file in bytes
+        file_size: Size of the file in bytes (measured from received content)
 
     Returns:
-        Tuple of (is_valid, error_message)
+        Tuple of (is_valid, error_message, http_status).
+        http_status is 413 for oversized files, else 400.
     """
     # Check file extension
     if not filename.lower().endswith(".pdf"):
-        return False, "Only PDF files are allowed"
+        return False, "Only PDF files are allowed", status.HTTP_400_BAD_REQUEST
 
-    # Check file size
+    # Check file size (authoritative limit)
     if file_size > MAX_FILE_SIZE:
-        return False, f"File size exceeds maximum limit of {MAX_FILE_SIZE / 1024 / 1024}MB"
+        return False, f"File size exceeds maximum limit of {MAX_FILE_SIZE / 1024 / 1024:.0f}MB", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
 
     if file_size == 0:
-        return False, "File is empty"
+        return False, "File is empty", status.HTTP_400_BAD_REQUEST
 
-    return True, ""
+    return True, "", status.HTTP_200_OK
 
 
 
@@ -106,36 +108,75 @@ async def upload_document(
     """
     logger.info(f"[UPLOAD] Starting document upload: {file.filename}")
 
-    # Validate file
-    is_valid, error_msg = validate_file(file.filename or "", file.size or 0)
-    if not is_valid:
-        logger.warning(f"[UPLOAD] File validation failed: {error_msg} ({file.filename})")
+    temp_file_path = None
+    # Read content first: UploadFile.size is unreliable across versions,
+    # so validation measures the actually received bytes (one authoritative limit).
+    try:
+        content = await file.read()
+    except Exception as e:
+        logger.warning(f"[UPLOAD] Failed to read uploaded file: {str(e)[:200]}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to read uploaded file",
+        ) from e
+
+    safe_filename = os.path.basename(file.filename or "upload.pdf")
+    is_valid, error_msg, error_status = validate_file(safe_filename, len(content))
+    if not is_valid:
+        logger.warning(f"[UPLOAD] File validation failed: {error_msg} ({safe_filename})")
+        raise HTTPException(
+            status_code=error_status,
             detail=error_msg,
         )
 
-    temp_file_path = None
+    doc_id = generate_doc_id()
+    logger.info(f"[UPLOAD] Generated doc_id: {doc_id} for {safe_filename}")
+    temp_file_path = os.path.join(UPLOAD_DIR, f"{doc_id}_{safe_filename}")
     try:
-        # Save file temporarily
-        temp_file_path = os.path.join(UPLOAD_DIR, file.filename)
+        # Save file temporarily (sanitized name: no path traversal possible)
         logger.info(f"[UPLOAD] Saving file to: {temp_file_path}")
 
         async with aiofiles.open(temp_file_path, "wb") as f:
-            content = await file.read()
             await f.write(content)
 
         logger.info(f"[UPLOAD] File saved successfully: {temp_file_path} ({len(content)} bytes)")
 
-        doc_id = generate_doc_id()
-        logger.info(f"[UPLOAD] Generated doc_id: {doc_id} for {file.filename}")
+        try:
+            ingest_result = await ingest_document(temp_file_path, doc_id, filename=safe_filename)
+        except (PDFProcessingError, ValueError, RuntimeError) as e:
+            # Ingestion failed: persist an error record so the document
+            # lifecycle is visible instead of vanishing, then report clearly.
+            logger.error(f"[UPLOAD] Ingestion failed for {safe_filename}: {str(e)[:300]}")
+            try:
+                err_doc = create_document(
+                    db=db,
+                    user_id=user.id if user else None,
+                    doc_id=doc_id,
+                    filename=safe_filename,
+                    file_size=len(content),
+                    pages_count=0,
+                    chunks_count=0,
+                    text_length=0,
+                    text_preview="",
+                    extracted_text="",
+                )
+                update_document_status(db, doc_id, "error", error_message=str(e)[:500])
+                logger.info(f"[UPLOAD] Error record persisted (DB ID: {err_doc.id})")
+            except Exception as db_e:
+                logger.error(f"[UPLOAD] Failed to persist error record: {str(db_e)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Document processing failed: {str(e)[:300]}",
+            ) from e
 
-        ingest_result = await ingest_document(temp_file_path, doc_id)
         extracted_text = ingest_result["text"]
         pages_count = ingest_result["pages"]
         chunks_count = ingest_result["chunks_count"]
 
-        # Phase 8: Save document metadata to PostgreSQL database
+        # Phase 8: Save document metadata to PostgreSQL database.
+        # Vectors are already stored at this point; a DB failure here must
+        # NOT silently downgrade to a false success without a trace, so
+        # clean up vectors and fail loudly instead.
         user_id = user.id if user else None  # Optional user support
         logger.info(f"[UPLOAD] Saving document metadata to database for user {user.username if user else 'anonymous'}...")
         db_doc = None  # Initialize db_doc
@@ -144,7 +185,7 @@ async def upload_document(
                 db=db,
                 user_id=user_id,  # Can be None for anonymous uploads
                 doc_id=doc_id,
-                filename=file.filename,
+                filename=safe_filename,
                 file_size=len(content),
                 pages_count=pages_count,
                 chunks_count=chunks_count,
@@ -156,7 +197,15 @@ async def upload_document(
             logger.info(f"[UPLOAD] Document metadata saved to database for user {user_id} with ID: {db_doc.id}")
         except Exception as e:
             logger.error(f"[UPLOAD] Failed to save document metadata to database: {str(e)}", exc_info=True)
-            # Continue anyway, but log the error
+            try:
+                delete_doc_chunks(doc_id, collection_name="documents")
+                logger.info(f"[UPLOAD] Rolled back vectors for doc_id={doc_id}")
+            except Exception as ve:
+                logger.error(f"[UPLOAD] Vector rollback failed: {str(ve)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Document vectors were stored but metadata could not be saved - upload was rolled back, please retry",
+            ) from e
 
 
         # Prepare response
@@ -166,7 +215,7 @@ async def upload_document(
         response = UploadResponse(
             id=db_id,
             doc_id=doc_id,
-            filename=file.filename,
+            filename=safe_filename,
             file_size=len(content),
             extracted_text_length=len(extracted_text),
             text_preview=text_preview,
@@ -174,10 +223,10 @@ async def upload_document(
             chunks_count=chunks_count,
             upload_timestamp=datetime.utcnow(),
             status="success",
-            message=f"Document processed successfully for {file.filename} (doc_id={doc_id}).",
+            message=f"Document processed successfully for {safe_filename} (doc_id={doc_id}).",
         )
 
-        logger.info(f"[UPLOAD] Returning response for {file.filename} (ID: {db_id}, doc_id: {doc_id})")
+        logger.info(f"[UPLOAD] Returning response for {safe_filename} (ID: {db_id}, doc_id: {doc_id})")
         return response
 
     except PDFProcessingError as e:
@@ -187,6 +236,10 @@ async def upload_document(
             detail=f"PDF processing failed: {str(e)}",
         ) from e
 
+    except HTTPException:
+        # Already-mapped HTTP errors (validation, ingestion failure,
+        # rollback) must propagate unchanged - never convert to 500.
+        raise
     except Exception as e:
         logger.error(f"[UPLOAD] Unexpected error during file upload: {str(e)}", exc_info=True)
         raise HTTPException(
@@ -363,6 +416,12 @@ async def delete_document(
                 detail=f"Document not found: {doc_id}",
             )
         
+        # Delete vectors first (best-effort: DB record is source of truth)
+        try:
+            delete_doc_chunks(doc.doc_id, collection_name="documents")
+        except Exception as ve:
+            logger.warning(f"[DELETE] Vector cleanup failed for {doc.doc_id}: {str(ve)[:200]}")
+
         # Delete from database
         db.delete(doc)
         db.commit()

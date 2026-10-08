@@ -1,4 +1,17 @@
-version: '3.8'
+# ============================================================
+# DocuMind - LOCAL infrastructure only (PostgreSQL + Redis)
+# ============================================================
+# NOTE: Docker is NOT a supported deployment path for this project.
+# Production is Render (backend, see render.yaml) + Vercel (frontend).
+# This file exists only to run local PostgreSQL/Redis for development
+# without installing them natively:
+#
+#   docker compose up postgres redis
+#
+# The backend itself runs directly with uvicorn (see README):
+#   DATABASE_URL=postgresql://documind:documind_password@localhost:5432/documind
+#   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+# ============================================================
 
 services:
   postgres:
@@ -36,37 +49,6 @@ services:
     networks:
       - documind_network
     command: redis-server --appendonly yes
-
-  documind:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: documind_backend
-    environment:
-      ENV: development
-      DEBUG: "True"
-      HOST: 0.0.0.0
-      PORT: 8000
-      DATABASE_URL: postgresql://documind:documind_password@postgres:5432/documind
-      REDIS_URL: redis://redis:6379
-      REDIS_ENABLED: "True"
-      REDIS_CACHE_TTL_SECONDS: 86400
-      REDIS_EMBEDDING_TTL_SECONDS: 604800
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-your_key_here}
-      CHROMA_DB_PATH: ./data/chroma_db
-    ports:
-      - "8000:8000"
-    volumes:
-      - .:/app
-      - ./data:/app/data
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - documind_network
-    command: python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 volumes:
   postgres_data:

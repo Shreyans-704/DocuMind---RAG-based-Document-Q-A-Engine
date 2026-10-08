@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.schemas import QueryRequest, QueryResponse, ErrorResponse
 from app.models.database import Document, User
 from app.services.rag_service import answer_question
+from app.services import gemini_service
 from app.services.chat_db_service import create_chat
 from app.services.document_db_service import get_document_by_id
 from app.services.streaming_service import (
@@ -22,12 +23,8 @@ from app.services.streaming_service import (
     stream_metadata_context,
     estimate_tokens_in_context,
 )
-from app.services.embedding_service import create_query_embedding
-from app.services.vector_service import retrieve_chunks
-from app.services.llm_service import stream_answer
 from app.core.database import get_db
 from app.core.auth_dependencies import get_current_user, get_current_user_optional
-from app.core.config import get_settings
 from fastapi.responses import StreamingResponse
 
 logger = logging.getLogger(__name__)
@@ -49,7 +46,8 @@ async def ask_question(
     user = Depends(get_current_user_optional),
 ) -> QueryResponse:
     """
-    Ask a question using RAG pipeline with Ollama Phi 3 model for answer generation.
+    Ask a question using the grounded RAG pipeline (retrieve → relevance
+    gate → Gemini answer generation).
 
     Args:
         request: QueryRequest with question, doc_id, top_k
@@ -88,11 +86,16 @@ async def ask_question(
                         "document_id": src.get("document_id"),
                         "similarity": src.get("similarity"),
                         "preview": src.get("preview", ""),
+                        # Citation fields for future frontend support
+                        # (additive - existing keys above are unchanged).
+                        "filename": src.get("filename", ""),
+                        "page": src.get("page", 0),
+                        "score": src.get("score"),
                     }
                     for src in rag_result.get("sources", [])
                 ],
                 processing_time_ms=processing_time_ms,
-                status="success",
+                status=rag_result.get("status", "success"),
                 from_cache=False,
             )
 
@@ -105,8 +108,47 @@ async def ask_question(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid input: {str(e)}",
             )
+        except gemini_service.GeminiConfigError as e:
+            logger.error(f"[QUERY] AI service not configured: {str(e)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI answer service is not configured on the server.",
+            ) from e
+        except (
+            gemini_service.GeminiAuthError,
+            gemini_service.GeminiModelError,
+            gemini_service.GeminiQuotaError,
+        ) as e:
+            logger.error(f"[QUERY] AI service configuration/quota error: {str(e)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(e)[:300],
+            ) from e
+        except gemini_service.GeminiTimeoutError as e:
+            logger.error(f"[QUERY] AI service timeout: {str(e)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="AI answer service timed out, please retry.",
+            ) from e
+        except gemini_service.GeminiError as e:
+            logger.error(f"[QUERY] AI service failure: {str(e)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=str(e)[:300],
+            ) from e
+        except RuntimeError as e:
+            # Vector store / embedding failures.
+            logger.error(f"[QUERY] Retrieval backend failure: {str(e)[:200]}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(e)[:300],
+            ) from e
 
     except Exception as e:
+        # Inner handlers already mapped known failures to HTTPException -
+        # propagate those unchanged instead of converting to 500.
+        if isinstance(e, HTTPException):
+            raise
         logger.error(f"[QUERY] Unexpected error: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -117,38 +159,37 @@ async def ask_question(
 @router.post("/context-only")
 async def get_context_only(request: QueryRequest) -> dict:
     """
-    Get relevant context for a question without AI answer generation.
+    Get the FILTERED context for a question without AI answer generation.
 
-    Useful for:
-    - Understanding what chunks are relevant
-    - Debugging/testing retrieval
-    - Using custom answer generation logic
-
-    Args:
-        request: QueryRequest (use_ai field is ignored)
-
-    Returns:
-        Dictionary with retrieved chunks and statistics
+    Applies the same RAG_MIN_SIMILARITY relevance gate as /ask and /stream,
+    so weak chunks are never presented as authoritative. For no passing
+    context returns an explicit no-context result instead of misleading
+    sources.
     """
     try:
+        from app.services.rag_service import retrieve_relevant
+
         logger.info(f"Retrieving context for: {request.question[:100]}...")
 
-        query_embedding = create_query_embedding(request.question)
-        search_results = retrieve_chunks(
-            query_embedding=query_embedding,
+        gated = await retrieve_relevant(
+            question=request.question,
             doc_id=request.doc_id,
             top_k=request.top_k,
-            collection_name="documents",
         )
+        passing = gated["passing"]
 
-        logger.info(f"Context retrieved. Chunks: {len(search_results['results'])}")
+        logger.info(
+            f"Context retrieved. Passing: {len(passing)}/{len(gated['retrieved'])}"
+        )
 
         return {
             "query": request.question,
-            "context_summary": "\n\n".join([c.get("content", "") for c in search_results["results"]]),
-            "retrieved_chunks": search_results["results"],
-            "total_chunks": len(search_results["results"]),
-            "status": "success" if search_results["results"] else "no_context",
+            "context_summary": "\n\n".join([c.get("content", "") for c in passing]),
+            "retrieved_chunks": passing,
+            "total_chunks": len(passing),
+            "retrieved_count": len(gated["retrieved"]),
+            "applied_threshold": gated["min_similarity"],
+            "status": "success" if passing else "no_context",
         }
 
     except ValueError as e:
@@ -157,8 +198,16 @@ async def get_context_only(request: QueryRequest) -> dict:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid input: {str(e)}",
         ) from e
+    except RuntimeError as e:
+        logger.error(f"Vector store failure: {str(e)[:200]}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e)[:300],
+        ) from e
 
     except Exception as e:
+        if isinstance(e, HTTPException):
+            raise
         logger.error(f"Error retrieving context: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -173,95 +222,21 @@ async def stream_question(
     db: Session = Depends(get_db),
     user = Depends(get_current_user_optional),
 ):
-    """Stream a question response token-by-token using local Ollama Phi 3 model with RAG pipeline."""
-    import json
-    
-    async def stream_generator():
-        try:
-            logger.info(f"[STREAM] ========== STREAM REQUEST START ==========")
-            logger.info(f"[STREAM] Question: {request.question[:100]}...")
-            logger.info(f"[STREAM] Document: {request.doc_id if request.doc_id else 'ALL'}")
-            
-            # Step 1: Process query using RAG pipeline
-            yield json.dumps({"type": "step", "content": "Retrieving document chunks..."}) + "\n"
-            logger.info(f"[STREAM] Step 1: Running RAG pipeline...")
-            
-            query_embedding = create_query_embedding(request.question)
-            search_results = retrieve_chunks(
-                query_embedding=query_embedding,
-                doc_id=request.doc_id,
-                top_k=request.top_k,
-                collection_name="documents",
-            )
+    """
+    Stream a grounded answer token-by-token (newline-delimited JSON).
 
-            chunks = search_results.get("results", [])
-            logger.info(f"[STREAM] ✓ Retrieved {len(chunks)} chunks")
-
-            if not chunks:
-                yield json.dumps({"type": "error", "content": "No relevant information found in knowledge base"}) + "\n"
-                yield json.dumps({"type": "done"}) + "\n"
-                return
-            
-            # Step 2: Stream answer from local Ollama model
-            yield json.dumps({"type": "step", "content": "Generating response..."}) + "\n"
-            logger.info(f"[STREAM] Step 2: Streaming response from Phi 3...")
-            
-            # Build context from retrieved chunks
-            context_parts = []
-            for i, chunk in enumerate(chunks, 1):
-                context_parts.append(f"[Source {i}] {chunk['content']}")
-            
-            context = "\n\n".join(context_parts)
-            
-            logger.info(f"[STREAM] DEBUG: Context being sent to model")
-            logger.info(f"[STREAM]   Context length: {len(context)} characters")
-            logger.debug(f"[STREAM]   Context preview (first 500 chars):\n{context[:500]}")
-            logger.debug(f"[STREAM]   Context preview (last 500 chars):\n{context[-500:]}")
-            
-            # Create the prompt
-            user_message = f"""Document chunks:
-{context}
-
-User question: {request.question}
-
-Please answer this question based ONLY on the provided document chunks."""
-            
-            logger.debug(f"[STREAM] DEBUG: Full prompt")
-            logger.debug(f"[STREAM]   Prompt length: {len(user_message)} characters")
-            
-            try:
-                # Stream from local Ollama model (Llama 2/3)
-                logger.info(f"[STREAM] Streaming from local Ollama model...")
-                
-                async for token in stream_answer(context, request.question):
-                    yield json.dumps({"type": "token", "content": token}) + "\n"
-                    logger.debug(f"[STREAM] Token: {repr(token)}")
-                
-                logger.info(f"[STREAM] ✓ Stream complete")
-                
-            except RuntimeError as e:
-                logger.error(f"[STREAM] Ollama error: {str(e)}", exc_info=True)
-                yield json.dumps({"type": "error", "content": str(e)}) + "\n"
-            except Exception as e:
-                logger.error(f"[STREAM] Ollama error: {str(e)}", exc_info=True)
-                yield json.dumps({"type": "error", "content": f"Error generating response: {str(e)[:100]}"}) + "\n"
-            
-            # Add metadata
-            yield json.dumps({
-                "type": "metadata",
-                "sources_used": len(chunks),
-                "chunks_retrieved": len(chunks),
-            }) + "\n"
-            
-            yield json.dumps({"type": "done"}) + "\n"
-            logger.info(f"[STREAM] ========== STREAM COMPLETE ==========")
-            
-        except Exception as e:
-            logger.error(f"[STREAM] Fatal error: {str(e)}", exc_info=True)
-            yield json.dumps({"type": "error", "content": str(e)[:100]}) + "\n"
-            yield json.dumps({"type": "done"}) + "\n"
-    
-    return StreamingResponse(stream_generator(), media_type="application/x-ndjson")
+    Uses the exact shared RAG stages as /ask: retrieve → relevance gate →
+    build_context → grounded prompt → Gemini streaming. No-context streams
+    emit metadata + refusal token + done WITHOUT calling Gemini.
+    """
+    return StreamingResponse(
+        stream_query_response(
+            question=request.question,
+            doc_id=request.doc_id,
+            top_k=request.top_k,
+        ),
+        media_type="application/x-ndjson",
+    )
 
 
 @router.post("/stream-sse")
@@ -319,10 +294,10 @@ async def stream_question_sse(
     try:
         logger.info(f"[SSE] Starting SSE stream for user {user.username}")
 
-        # Phase 9: Validate document ownership
+        # Phase 9: Validate document ownership (sync lookup - no await)
         if request.doc_id:
             from app.services.document_db_service import get_document_by_id as get_doc_by_id
-            doc = await get_doc_by_id(db, request.doc_id)
+            doc = get_doc_by_id(db, request.doc_id)
             
             if not doc or doc.user_id != user.id:
                 raise HTTPException(
@@ -344,6 +319,8 @@ async def stream_question_sse(
             }
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"[SSE] Streaming error: {str(e)}")
         raise HTTPException(
@@ -382,10 +359,10 @@ async def get_stream_metadata(
     try:
         logger.info(f"[METADATA] Getting stream metadata for user {user.username}")
 
-        # Phase 9: Validate document ownership
+        # Phase 9: Validate document ownership (sync lookup - no await)
         if request.doc_id:
             from app.services.document_db_service import get_document_by_id as get_doc_by_id
-            doc = await get_doc_by_id(db, request.doc_id)
+            doc = get_doc_by_id(db, request.doc_id)
             
             if not doc or doc.user_id != user.id:
                 raise HTTPException(
@@ -401,6 +378,8 @@ async def get_stream_metadata(
 
         return metadata
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"[METADATA] Error: {str(e)}")
         raise HTTPException(
@@ -441,7 +420,7 @@ async def estimate_stream_tokens(
 
         if request.doc_id:
             from app.services.document_db_service import get_document_by_id as get_doc_by_id
-            doc = await get_doc_by_id(db, request.doc_id)
+            doc = get_doc_by_id(db, request.doc_id)
             
             if not doc or doc.user_id != user.id:
                 raise HTTPException(
@@ -457,6 +436,8 @@ async def estimate_stream_tokens(
 
         return estimates
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"[TOKENS] Error: {str(e)}")
         raise HTTPException(

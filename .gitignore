@@ -7,7 +7,7 @@
 .env
 .env.local
 .env.*.local
-.env.example
+# NOTE: .env.example is intentionally COMMITTED as a template (do not ignore it).
 
 # === PYTHON BACKEND ===
 # Byte-compiled / optimized / DLL files
@@ -130,6 +130,9 @@ docker-compose.override.yml
 *.bak
 *.backup
 *~
+
+# Session/harness state (never commit)
+.sf/
 
 # Temporary files
 tmp/

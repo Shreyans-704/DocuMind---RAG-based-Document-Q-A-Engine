@@ -20,6 +20,30 @@ _engine = None
 _SessionLocal = None
 
 
+def _normalize_database_url(url: str) -> str:
+    """Normalize DATABASE_URL for SQLAlchemy/psycopg2 compatibility.
+
+    - Render/Heroku-style URLs may use ``postgres://`` which SQLAlchemy
+      no longer accepts; rewrite to ``postgresql://``.
+    - Plain ``postgresql://`` uses the psycopg2 driver by default.
+    """
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+    return url
+
+
+def _safe_db_label(database_url: str) -> str:
+    """Return a log-safe label for a DB URL (never includes credentials)."""
+    try:
+        if "@" in database_url:
+            return database_url.split("@", 1)[1]
+        if database_url.startswith("sqlite:"):
+            return "sqlite (local file)"
+        return "configured (hidden)"
+    except Exception:
+        return "configured (hidden)"
+
+
 def get_engine():
     """
     Get or create SQLAlchemy engine.
@@ -38,12 +62,18 @@ def get_engine():
     database_url = settings.database_url
     if not database_url:
         raise ValueError(
-            "DATABASE_URL not configured. "
-            "Set DATABASE_URL in .env file (e.g., 'postgresql://user:password@localhost/documind')"
+            "DATABASE_URL is not configured. "
+            "Set DATABASE_URL environment variable. "
+            "Local dev example: 'sqlite:///./documind.db'. "
+            "Production (Render PostgreSQL) example: 'postgresql://user:password@host:5432/documind'. "
+            "On Render, add a PostgreSQL instance and set DATABASE_URL in render.yaml envVars. "
+            "Never hardcode credentials in source code."
         )
+
+    database_url = _normalize_database_url(database_url)
     
     try:
-        logger.info(f"Creating database engine for: {database_url.split('@')[1] if '@' in database_url else 'local'}")
+        logger.info(f"Creating database engine for: {_safe_db_label(database_url)}")
         
         # Create engine (use NullPool to avoid connection pool issues in development)
         _engine = create_engine(

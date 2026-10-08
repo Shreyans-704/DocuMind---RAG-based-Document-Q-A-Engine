@@ -6,6 +6,7 @@ Provides user registration and login endpoints.
 
 import logging
 from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -181,17 +182,18 @@ async def register(
     },
 )
 async def login(
-    request: UserLoginRequest,
+    form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     """
     Authenticate user and return JWT tokens (Phase 9).
-    
-    Validates credentials and returns JWT access and refresh tokens
-    for use in subsequent API requests.
-    
+
+    Accepts standard OAuth2 form fields (username + password) to match the
+    frontend login form, which sends the email address as `username`.
+    The identifier matches username OR email.
+
     Args:
-        request: Login request with username and password
+        form_data: OAuth2 form with username and password
         db: Database session
         
     Returns:
@@ -201,17 +203,17 @@ async def login(
         HTTPException: If credentials are invalid
     """
     try:
-        logger.info(f"[AUTH] Login attempt: {request.username}")
-        
-        # Authenticate user
+        logger.info(f"[AUTH] Login attempt: {form_data.username}")
+
+        # Authenticate user (username or email)
         user = await authenticate_user(
             db=db,
-            username=request.username,
-            password=request.password,
+            username=form_data.username,
+            password=form_data.password,
         )
-        
+
         if not user:
-            logger.warning(f"[AUTH] Login failed: Invalid credentials for {request.username}")
+            logger.warning(f"[AUTH] Login failed: Invalid credentials for {form_data.username}")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid username or password",

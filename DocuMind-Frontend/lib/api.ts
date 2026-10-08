@@ -16,7 +16,48 @@ import {
   AuthResponse,
 } from './types';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+function resolveApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL;
+
+  if (configured && configured.trim() !== '') {
+    return configured.trim().replace(/\/$/, '');
+  }
+
+  // In production a missing NEXT_PUBLIC_API_URL must fail clearly instead of
+  // silently talking to localhost (which breaks deployed frontends and
+  // hides misconfiguration).
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'NEXT_PUBLIC_API_URL is not configured. ' +
+        'Set NEXT_PUBLIC_API_URL to your backend URL (e.g. https://<backend>.onrender.com) ' +
+        'in your Vercel / hosting environment variables.'
+    );
+  }
+
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLocalhost = host === 'localhost' || host === '127.0.0.1';
+    if (!isLocalhost) {
+      throw new Error(
+        `NEXT_PUBLIC_API_URL is not configured and the app is served from "${host}". ` +
+          'Set NEXT_PUBLIC_API_URL to your backend URL instead of falling back to localhost.'
+      );
+    }
+  }
+
+  // Development-only fallback (localhost). Warn loudly so it is never
+  // mistaken for a production configuration.
+  console.warn(
+    'NEXT_PUBLIC_API_URL is not set - falling back to http://localhost:8000 (development only).'
+  );
+  return 'http://localhost:8000';
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
+
+export function getApiBaseUrl(): string {
+  return API_BASE_URL;
+}
 
 class DocuMindAPI {
   private baseURL: string;

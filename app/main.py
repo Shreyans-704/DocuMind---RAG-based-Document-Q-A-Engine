@@ -5,6 +5,7 @@ Initializes the application with CORS, middleware, and route handlers.
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 from app.core.config import get_settings
 from app.core.database import init_db
 from app.core.cache import get_redis_client, close_redis_client
@@ -20,7 +21,38 @@ import asyncio
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Load settings
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """
+    Application lifespan (startup/shutdown). Replaces deprecated on_event
+    handlers. Startup MUST NOT block - the port opens immediately and
+    heavy init runs as fire-and-forget background tasks.
+    """
+    logger.info(f"DocuMind Backend started in {settings.env} mode")
+    logger.info(f"API docs available at: http://{settings.host}:{settings.port}/docs")
+    logger.info("Server is READY to accept requests")
+
+    # Fire-and-forget background initialization tasks
+    # These run asynchronously WITHOUT blocking the port
+    asyncio.create_task(_async_init_db())
+    asyncio.create_task(_async_init_redis())
+    asyncio.create_task(_async_check_llm())
+
+    yield
+
+    # Shutdown: close Redis connection
+    if settings.redis_enabled:
+        try:
+            logger.info("[SHUTDOWN] Closing Redis connection...")
+            close_redis_client()
+            logger.info("[SHUTDOWN] Redis connection closed")
+        except Exception as e:
+            logger.error(f"[SHUTDOWN] Error closing Redis: {str(e)}")
+
+    logger.info("DocuMind Backend shutdown complete")
+
+
+# Load settings (also fail-fast on placeholder production secrets - see config)
 settings = get_settings()
 
 # Initialize FastAPI application
@@ -29,18 +61,30 @@ app = FastAPI(
     description=settings.api_description,
     version=settings.api_version,
     debug=settings.debug,
+    lifespan=_lifespan,
 )
 
 # Configure CORS middleware
-# Policy: Allow requests from frontend (localhost:3000) and future production domains
+# Production frontend + localhost for development.
+# Additional origins can be added via FRONTEND_URL (comma-separated).
+PRODUCTION_FRONTEND_ORIGIN = "https://docu-mind-rag-based-document-q-a-en.vercel.app"
+
+_cors_origins = [
+    "http://localhost:3000",  # Next.js dev server
+    "http://127.0.0.1:3000",
+    PRODUCTION_FRONTEND_ORIGIN,
+]
+
+# FRONTEND_URL env var: single URL or comma-separated list of extra allowed origins
+if settings.frontend_url:
+    for _origin in settings.frontend_url.split(","):
+        _origin = _origin.strip().rstrip("/")
+        if _origin and _origin not in _cors_origins:
+            _cors_origins.append(_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",  # Next.js dev server
-        "http://localhost:8000",  # FastAPI dev server
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:8000",
-    ],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],  # Allow all HTTP methods
     allow_headers=["*"],  # Allow all headers
@@ -54,25 +98,89 @@ app.include_router(query_routes.router)
 app.include_router(admin_routes.router)
 
 
-# 🚀 Hybrid LLM Health Check Endpoint
+# Health check endpoint (lightweight - no LLM generation calls)
 @app.get("/health")
 async def health_check():
     """
-    Health check endpoint that includes LLM configuration.
-    Useful for deployment monitoring and debugging.
+    Health check endpoint for deployment monitoring.
+
+    Checks (without expensive LLM calls):
+    - backend configuration (DATABASE_URL present, env)
+    - database connectivity (SELECT 1 / create engine)
+    - vector-store availability (ChromaDB path / collection count)
+    - llm configuration presence only (GEMINI_API_KEY set, no network call)
     """
-    from app.services.llm_service import get_current_mode, check_connection
-    
-    is_healthy = check_connection()
-    
+    import os
+    from sqlalchemy import text
+
+    db_status: str = "not_configured"
+    db_error: str | None = None
+    try:
+        from app.core.database import get_engine
+
+        raw_url = settings.database_url
+        if not raw_url:
+            db_status = "not_configured"
+            db_error = (
+                "DATABASE_URL is not configured. Set DATABASE_URL environment variable. "
+                "See .env.example."
+            )
+        else:
+            engine = get_engine()
+            # Lightweight connectivity probe only
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            db_status = "connected"
+    except ValueError as e:
+        db_status = "not_configured"
+        db_error = str(e)
+    except Exception as e:
+        db_status = "unreachable"
+        db_error = f"{type(e).__name__}: {str(e)[:300]}"
+
+    vector_status: str = "unknown"
+    vector_error: str | None = None
+    vector_count = None
+    try:
+        from app.services.vector_service import collection_stats
+
+        stats = collection_stats()
+        vector_count = stats.get("count")
+        vector_status = "available"
+    except Exception as e:
+        vector_status = "unavailable"
+        vector_error = f"{type(e).__name__}: {str(e)[:300]}"
+
+    gemini_configured = bool(os.getenv("GEMINI_API_KEY") or settings.gemini_api_key)
+    provider = (settings.llm_provider or "gemini").lower()
+    # Answering requires an LLM: gemini needs its key, ollama needs nothing.
+    # Without a usable provider the service cannot answer documents.
+    llm_ready = gemini_configured if provider == "gemini" else True
+
+    overall = (
+        "healthy"
+        if db_status == "connected" and vector_status == "available" and llm_ready
+        else "degraded"
+    )
+
     return {
-        "status": "healthy",
+        "status": overall,
         "version": settings.api_version,
         "environment": settings.env,
+        "database": {
+            "status": db_status,
+            **({"error": db_error} if db_error else {}),
+        },
+        "vector_store": {
+            "status": vector_status,
+            **({"count": vector_count} if vector_count is not None else {}),
+            **({"error": vector_error} if vector_error else {}),
+        },
         "llm": {
-            "healthy": is_healthy,
-            "mode": get_current_mode(),
-            "service": "Gemini API",
+            # Config presence only - no network/LLM call from health checks
+            "configured": llm_ready,
+            "mode": "cloud" if provider == "gemini" else "local",
+            "service": "Gemini API" if provider == "gemini" else "Ollama",
         },
     }
 
@@ -107,7 +215,7 @@ async def _async_check_llm():
         from app.services.llm_service import get_current_mode, check_connection
         mode = get_current_mode()
         is_healthy = check_connection()
-        if mode == "local":
+        if mode == "ollama":
             logger.info("✅ [LLM] Using LOCAL Ollama (Phi-3) - Zero cost, unlimited queries")
         else:
             logger.info("✅ [LLM] Using CLOUD Gemini API - Production-ready, API key required")
@@ -116,42 +224,6 @@ async def _async_check_llm():
             logger.warning(f"⚠️  [LLM] {mode.upper()} LLM service appears unreachable. Check configuration.")
     except Exception as e:
         logger.warning(f"⚠️  [LLM] Could not initialize LLM service: {str(e)}")
-
-
-@app.on_event("startup")
-async def startup_event():
-    """
-    Application startup event handler.
-    Runs once when the application starts.
-    This event MUST NOT block - port must open immediately!
-    """
-    logger.info(f"🚀 DocuMind Backend started in {settings.env} mode")
-    logger.info(f"📍 API docs available at: http://{settings.host}:{settings.port}/docs")
-    logger.info("⚡ Server is READY to accept requests")
-    
-    # Fire-and-forget background initialization tasks
-    # These run asynchronously WITHOUT blocking the port
-    asyncio.create_task(_async_init_db())
-    asyncio.create_task(_async_init_redis())
-    asyncio.create_task(_async_check_llm())
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """
-    Application shutdown event handler.
-    Runs once when the application shuts down.
-    """
-    # Phase 10: Close Redis connection
-    if settings.redis_enabled:
-        try:
-            logger.info("[SHUTDOWN] Closing Redis connection...")
-            close_redis_client()
-            logger.info("✅ [SHUTDOWN] Redis connection closed")
-        except Exception as e:
-            logger.error(f"❌ [SHUTDOWN] Error closing Redis: {str(e)}")
-    
-    print("🛑 DocuMind Backend shutdown complete")
 
 
 if __name__ == "__main__":

@@ -211,18 +211,23 @@ async def authenticate_user(
     password: str,
 ) -> Optional[User]:
     """
-    Authenticate a user by username and password.
-    
+    Authenticate a user by username or email + password.
+
+    The login identifier matches either field so the frontend (which sends
+    the email address as `username`) and username-based clients both work.
+
     Args:
         db: Database session
-        username: Username
+        username: Username or email address
         password: Plain text password
-        
+
     Returns:
         User instance if authentication successful, None otherwise
     """
     try:
-        user = db.query(User).filter(User.username == username).first()
+        user = db.query(User).filter(
+            (User.username == username) | (User.email == username)
+        ).first()
         
         if not user:
             logger.warning(f"[AUTH] User not found: {username}")

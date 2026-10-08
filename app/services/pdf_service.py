@@ -3,21 +3,81 @@ PDF processing service for DocuMind.
 Handles extraction of text and metadata from PDF files.
 """
 
-import pdfplumber
-from typing import Tuple
 import logging
+from typing import List, Tuple
+
+import pdfplumber
 
 logger = logging.getLogger(__name__)
-
-# In-memory storage for extracted documents (Phase 2 temporary)
-# In Phase 2+, this will be replaced with database/vector store
-DOCUMENTS_STORE = {}
 
 
 class PDFProcessingError(Exception):
     """Exception raised when PDF processing fails."""
 
     pass
+
+
+async def extract_pages(file_path: str) -> List[Tuple[int, str]]:
+    """
+    Extract per-page text from a PDF file.
+
+    Args:
+        file_path: Path to the PDF file.
+
+    Returns:
+        List of (page_number, text) tuples for pages with extractable text.
+        Page numbers are 1-based.
+
+    Raises:
+        PDFProcessingError: If the PDF is corrupted, encrypted, has no pages,
+            or contains no extractable text (e.g. scanned images without OCR).
+    """
+    try:
+        pages: List[Tuple[int, str]] = []
+        with pdfplumber.open(file_path) as pdf:
+            if not pdf.pages:
+                raise PDFProcessingError(
+                    "PDF has no pages - file may be corrupted or empty."
+                )
+            logger.info(
+                "Processing PDF with %s pages: %s", len(pdf.pages), file_path
+            )
+            for page_num, page in enumerate(pdf.pages, 1):
+                try:
+                    text = page.extract_text() or ""
+                except Exception as e:
+                    # Encrypted/unreadable page - skip but keep going
+                    logger.warning(
+                        "Skipping unreadable page %s (%s): %s",
+                        page_num,
+                        file_path,
+                        str(e)[:200],
+                    )
+                    continue
+                if text.strip():
+                    pages.append((page_num, text))
+                else:
+                    logger.warning(
+                        "No extractable text on page %s (%s)",
+                        page_num,
+                        file_path,
+                    )
+    except PDFProcessingError:
+        raise
+    except Exception as e:
+        # pdfplumber/pypdf raise various errors for corrupted or
+        # password-protected files - normalize to an application error.
+        logger.error("PDF parsing failed for %s: %s", file_path, str(e)[:300])
+        raise PDFProcessingError(
+            f"Failed to parse PDF - file may be corrupted or password-protected: {str(e)[:200]}"
+        ) from e
+
+    if not pages:
+        raise PDFProcessingError(
+            "No extractable text found in PDF - document may contain only "
+            "scanned images (OCR required) or be empty."
+        )
+    return pages
 
 
 async def extract_text(file_path: str) -> Tuple[str, int]:
@@ -28,98 +88,26 @@ async def extract_text(file_path: str) -> Tuple[str, int]:
         file_path: Path to the PDF file
 
     Returns:
-        Tuple containing (extracted_text, pages_count)
+        Tuple containing (extracted_text, pages_count).
+        Page markers ("--- Page N ---") are embedded so chunking
+        preserves page association even for plain-text consumers.
 
     Raises:
-        PDFProcessingError: If PDF extraction fails
+        PDFProcessingError: If PDF extraction fails or no usable text exists.
+            Never returns empty text silently.
     """
-    try:
-        extracted_text = []
-        pages_count = 0
-
-        with pdfplumber.open(file_path) as pdf:
-            pages_count = len(pdf.pages)
-            logger.info(f"Processing PDF with {pages_count} pages: {file_path}")
-
-            # Extract text from each page
-            for page_num, page in enumerate(pdf.pages, 1):
-                try:
-                    text = page.extract_text()
-                    if text:
-                        extracted_text.append(f"--- Page {page_num} ---\n{text}")
-                    else:
-                        logger.warning(f"No text extracted from page {page_num}")
-                except Exception as e:
-                    logger.error(
-                        f"Error extracting text from page {page_num}: {str(e)}"
-                    )
-                    # Continue with next page instead of failing entirely
-                    continue
-
-        full_text = "\n".join(extracted_text)
-        logger.info(
-            f"Successfully extracted {len(full_text)} characters from PDF"
+    pages = await extract_pages(file_path)
+    total_pages = pages[-1][0] if pages else 0
+    parts = [f"--- Page {num} ---\n{text}" for num, text in pages]
+    full_text = "\n".join(parts)
+    if not full_text.strip():
+        raise PDFProcessingError(
+            "No extractable text found in PDF - refusing to create an empty document."
         )
-        return full_text, pages_count
-
-    except pdfplumber.PDFException as e:
-        logger.error(f"PDF parsing error: {str(e)}")
-        raise PDFProcessingError(f"Failed to parse PDF: {str(e)}") from e
-    except Exception as e:
-        logger.error(f"Unexpected error during PDF processing: {str(e)}")
-        raise PDFProcessingError(f"Unexpected error: {str(e)}") from e
-
-
-async def store_document(
-    filename: str, extracted_text: str, pages_count: int
-) -> str:
-    """
-    Store extracted document in memory.
-    Returns a document ID for future retrieval.
-
-    Note: Phase 2 uses in-memory storage. Phase 3 will use database.
-
-    Args:
-        filename: Original filename
-        extracted_text: Extracted text content
-        pages_count: Number of pages
-
-    Returns:
-        Document ID for retrieval
-    """
-    # Generate simple ID (in production, use UUID)
-    doc_id = f"{filename.split('.')[0]}_{len(DOCUMENTS_STORE)}"
-
-    # Store document metadata
-    DOCUMENTS_STORE[doc_id] = {
-        "filename": filename,
-        "text": extracted_text,
-        "pages": pages_count,
-        "text_length": len(extracted_text),
-    }
-
-    logger.info(f"Document stored with ID: {doc_id}")
-    return doc_id
-
-
-async def retrieve_document(doc_id: str) -> dict | None:
-    """
-    Retrieve a stored document by ID.
-
-    Args:
-        doc_id: Document ID
-
-    Returns:
-        Document data or None if not found
-    """
-    return DOCUMENTS_STORE.get(doc_id)
-
-
-def get_all_documents() -> dict:
-    """
-    Get all stored documents (for debugging/admin).
-
-    Returns:
-        Dictionary of all stored documents
-    """
-    return DOCUMENTS_STORE
+    logger.info(
+        "Successfully extracted %s characters from %s pages (%s)",
+        len(full_text),
+        total_pages,
+        file_path,
+    )
+    return full_text, total_pages
