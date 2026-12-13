@@ -211,7 +211,7 @@ class DocuMindAPI {
   }
 
   async getDocuments(): Promise<DocumentsResponse> {
-    return this.fetch<DocumentsResponse>('/api/documents');
+    return this.fetch<DocumentsResponse>('/api/documents/');
   }
 
   async getDocument(id: string): Promise<Document> {

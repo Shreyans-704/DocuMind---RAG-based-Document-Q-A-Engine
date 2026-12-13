@@ -113,27 +113,21 @@ async def health_check():
     import os
     from sqlalchemy import text
 
-    db_status: str = "not_configured"
+    db_status: str = "unreachable"
     db_error: str | None = None
+    db_fallback = False
     try:
-        from app.core.database import get_engine
+        from app.core.database import database_is_fallback, get_engine
 
-        raw_url = settings.database_url
-        if not raw_url:
-            db_status = "not_configured"
-            db_error = (
-                "DATABASE_URL is not configured. Set DATABASE_URL environment variable. "
-                "See .env.example."
-            )
-        else:
-            engine = get_engine()
-            # Lightweight connectivity probe only
-            with engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            db_status = "connected"
-    except ValueError as e:
-        db_status = "not_configured"
-        db_error = str(e)
+        # With no DATABASE_URL the app uses a local SQLite fallback
+        # (see app.core.database.resolve_database_url), so probe the
+        # real engine instead of reporting not_configured.
+        db_fallback = database_is_fallback()
+        engine = get_engine()
+        # Lightweight connectivity probe only
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db_status = "connected"
     except Exception as e:
         db_status = "unreachable"
         db_error = f"{type(e).__name__}: {str(e)[:300]}"
@@ -169,6 +163,11 @@ async def health_check():
         "environment": settings.env,
         "database": {
             "status": db_status,
+            **(
+                {"storage": "sqlite-fallback-ephemeral"}
+                if db_fallback and db_status == "connected"
+                else {}
+            ),
             **({"error": db_error} if db_error else {}),
         },
         "vector_store": {

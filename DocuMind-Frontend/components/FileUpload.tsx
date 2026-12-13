@@ -64,16 +64,16 @@ export function FileUpload({ onUploadComplete, onError }: FileUploadProps) {
         onDragLeave={handleDrag}
         onDragOver={handleDrag}
         onDrop={handleDrop}
-        className={`relative rounded-lg border-2 border-dashed transition-colors duration-200 ${
+        className={`relative rounded-2xl border-2 border-dashed transition-all duration-200 ${
           dragActive
-            ? 'border-blue-500 bg-blue-50'
-            : 'border-gray-300 hover:border-gray-400'
+            ? 'border-indigo-500 bg-indigo-50 scale-[1.01]'
+            : 'border-gray-300 bg-slate-50/60 hover:border-indigo-300 hover:bg-indigo-50/40'
         }`}
       >
         <button
           type='button'
           onClick={handleClick}
-          className='w-full p-8 text-center cursor-pointer'
+          className='w-full px-8 py-12 text-center cursor-pointer'
           disabled={uploading}
         >
           <input
@@ -89,7 +89,7 @@ export function FileUpload({ onUploadComplete, onError }: FileUploadProps) {
 
           <div className='space-y-2'>
             <svg
-              className='mx-auto h-12 w-12 text-gray-400'
+              className='mx-auto h-12 w-12 text-indigo-500'
               stroke='currentColor'
               fill='none'
               viewBox='0 0 48 48'
@@ -105,8 +105,11 @@ export function FileUpload({ onUploadComplete, onError }: FileUploadProps) {
             <p className='text-lg font-semibold text-gray-700'>
               {uploading ? 'Uploading...' : 'Drag and drop your PDF here'}
             </p>
-            <p className='text-sm text-gray-500'>or click to select files</p>
-            <p className='text-xs text-gray-400'>Supported format: PDF</p>
+            <p className='text-sm text-gray-500'>or</p>
+            <span className='inline-block rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white'>
+              Browse files
+            </span>
+            <p className='text-xs text-gray-400'>PDF only · up to 25MB per file</p>
           </div>
         </button>
       </div>
@@ -115,7 +118,7 @@ export function FileUpload({ onUploadComplete, onError }: FileUploadProps) {
       {progress.size > 0 && (
         <div className='mt-4 space-y-2'>
           {Array.from(progress.entries()).map(([filename, item]) => (
-            <div key={filename} className='rounded-lg bg-gray-50 p-3'>
+            <div key={filename} className='rounded-xl bg-slate-50 border border-gray-100 p-3'>
               <div className='flex items-center justify-between'>
                 <div className='flex-1'>
                   <p className='text-sm font-medium text-gray-900'>
@@ -126,7 +129,7 @@ export function FileUpload({ onUploadComplete, onError }: FileUploadProps) {
                 <div className='ml-4 w-24'>
                   <div className='h-2 w-full bg-gray-200 rounded-full'>
                     <div
-                      className='h-full bg-blue-600 rounded-full transition-all'
+                      className='h-full bg-indigo-600 rounded-full transition-all'
                       style={{ width: `${item.progress}%` }}
                     />
                   </div>
@@ -142,7 +145,7 @@ export function FileUpload({ onUploadComplete, onError }: FileUploadProps) {
 
       {/* Error message */}
       {error && (
-        <div className='mt-4 rounded-lg bg-red-50 p-3'>
+        <div className='mt-4 rounded-xl bg-red-50 border border-red-100 p-3'>
           <p className='text-sm text-red-700'>{error}</p>
         </div>
       )}

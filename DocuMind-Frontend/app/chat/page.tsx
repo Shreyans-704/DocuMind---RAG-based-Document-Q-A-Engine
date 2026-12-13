@@ -54,24 +54,27 @@ export default function ChatPage() {
   };
 
   return (
-    <div className='min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100'>
+    <div className='min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50 to-violet-100'>
       {/* Header */}
-      <header className='bg-white shadow-sm border-b border-gray-200'>
-        <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center'>
-          <div>
-            <h1 className='text-2xl font-bold text-gray-900'>DocuMind</h1>
-            <p className='text-sm text-gray-600 mt-1'>AI-Powered Document Q&A</p>
+      <header className='sticky top-0 z-10 bg-white/80 backdrop-blur border-b border-gray-200/70'>
+        <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex justify-between items-center'>
+          <div className='flex items-center gap-3'>
+            <span className='grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-lg font-bold text-white shadow-sm'>D</span>
+            <div>
+              <h1 className='text-xl font-bold tracking-tight text-gray-900 leading-tight'>DocuMind</h1>
+              <p className='text-xs text-gray-500'>AI-Powered Document Q&A</p>
+            </div>
           </div>
-          <nav className='flex gap-4'>
+          <nav className='flex gap-1 rounded-full bg-gray-100 p-1'>
             <Link
               href='/upload'
-              className='px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900'
+              className='px-4 py-1.5 text-sm font-medium rounded-full text-gray-600 hover:text-gray-900'
             >
               Upload
             </Link>
             <Link
               href='/chat'
-              className='px-4 py-2 text-sm font-medium text-blue-600 hover:text-blue-700'
+              className='px-4 py-1.5 text-sm font-medium rounded-full bg-white text-gray-900 shadow-sm'
             >
               Chat
             </Link>
@@ -84,7 +87,7 @@ export default function ChatPage() {
         {!selectedDocument ? (
           // No document selected
           <div className='max-w-2xl mx-auto'>
-            <div className='bg-white rounded-lg border border-gray-200 shadow-sm p-12 text-center'>
+            <div className='bg-white rounded-2xl border border-gray-200/80 shadow-sm p-12 text-center'>
               <svg
                 className='mx-auto h-16 w-16 text-gray-400'
                 fill='none'
@@ -115,7 +118,7 @@ export default function ChatPage() {
 
               <Link
                 href='/upload'
-                className='mt-6 inline-block px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors'
+                className='mt-6 inline-block px-6 py-2.5 bg-indigo-600 text-white font-medium rounded-full hover:bg-indigo-700 transition-colors'
               >
                 Upload a document
               </Link>
@@ -124,7 +127,7 @@ export default function ChatPage() {
         ) : !isReady ? (
           // Document is being processed
           <div className='max-w-2xl mx-auto'>
-            <div className='bg-white rounded-lg border border-gray-200 shadow-sm p-8'>
+            <div className='bg-white rounded-2xl border border-gray-200/80 shadow-sm p-8'>
               <div className='text-center'>
                 <div className='inline-block'>
                   <div className='animate-spin h-12 w-12 text-blue-600'>
@@ -173,7 +176,7 @@ export default function ChatPage() {
             {/* Sidebar */}
             <div className='lg:col-span-1 space-y-6'>
               {/* Document info */}
-              <div className='bg-white rounded-lg border border-gray-200 shadow-sm p-4'>
+              <div className='bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5'>
                 <h3 className='font-semibold text-gray-900 truncate'>
                   {selectedDocument.original_filename}
                 </h3>
@@ -212,9 +215,9 @@ export default function ChatPage() {
               />
 
               {/* Tips */}
-              <div className='bg-blue-50 rounded-lg border border-blue-200 p-4'>
-                <h3 className='font-semibold text-blue-900 text-sm'>Tips</h3>
-                <ul className='text-xs text-blue-800 mt-2 space-y-1'>
+              <div className='bg-indigo-50/70 rounded-2xl border border-indigo-100 p-5'>
+                <h3 className='font-semibold text-indigo-900 text-sm'>Tips</h3>
+                <ul className='text-xs text-indigo-800 mt-2 space-y-1'>
                   <li>• Ask specific questions</li>
                   <li>• Reference page numbers or sections</li>
                   <li>• Ask follow-up questions</li>

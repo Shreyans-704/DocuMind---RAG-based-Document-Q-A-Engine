@@ -61,7 +61,7 @@ export function DocumentSelector({
   }
 
   return (
-    <div className='bg-white rounded-lg border border-gray-200 shadow-sm'>
+    <div className='bg-white rounded-2xl border border-gray-200/80 shadow-sm overflow-hidden'>
       <div className='border-b border-gray-200 p-4'>
         <h3 className='font-semibold text-gray-900'>Your Documents</h3>
         <p className='text-sm text-gray-600 mt-1'>{documents.length} documents</p>
@@ -82,7 +82,10 @@ export function DocumentSelector({
           {documents.map((doc) => (
             <div
               key={doc.id}
-              className='p-4 hover:bg-gray-50 transition-colors'
+              onClick={() => onSelectDocument(doc)}
+              className={`p-4 cursor-pointer transition-colors ${
+                selectedDocumentId === doc.id ? 'bg-indigo-50/70' : 'hover:bg-slate-50'
+              }`}
             >
               <div className='flex items-start gap-3'>
                 <input
@@ -122,8 +125,8 @@ export function DocumentSelector({
                   )}
                 </div>
                 <button
-                  onClick={() => handleDelete(doc.id)}
-                  className='px-3 py-1 text-sm text-red-600 hover:bg-red-50 rounded transition-colors'
+                  onClick={(e) => { e.stopPropagation(); handleDelete(doc.id); }}
+                  className='px-2 py-1 text-xs text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-full transition-colors'
                 >
                   Delete
                 </button>
@@ -136,7 +139,7 @@ export function DocumentSelector({
       <div className='border-t border-gray-200 p-4'>
         <button
           onClick={fetchDocuments}
-          className='w-full px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 rounded transition-colors'
+          className='w-full px-4 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 rounded-full transition-colors'
         >
           Refresh
         </button>

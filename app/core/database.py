@@ -5,6 +5,9 @@ Handles SQLAlchemy engine creation, session factory, and database initialization
 """
 
 import logging
+import os
+from pathlib import Path
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import NullPool
@@ -18,6 +21,45 @@ settings = get_settings()
 # Database engine (lazy initialization)
 _engine = None
 _SessionLocal = None
+_fallback_warned = False
+
+
+def _on_render() -> bool:
+    return bool(
+        os.getenv("RENDER")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or os.getenv("RENDER_SERVICE_ID")
+    )
+
+
+def database_is_fallback() -> bool:
+    """True when DATABASE_URL is unset and the SQLite fallback is in use."""
+    return not (settings.database_url and settings.database_url.strip())
+
+
+def resolve_database_url() -> str:
+    """Return the configured DATABASE_URL, or a working SQLite fallback.
+
+    A missing DATABASE_URL used to make every upload fail with a 500
+    (the deployed Render service had none set). Falling back to a local
+    SQLite file keeps upload + Q&A working; on Render /tmp is writable
+    and ephemeral, matching the already-ephemeral Chroma vectors.
+    Set DATABASE_URL (Render Postgres) for durable storage.
+    """
+    global _fallback_warned
+    configured = (settings.database_url or "").strip()
+    if configured:
+        return configured
+    if not _fallback_warned:
+        _fallback_warned = True
+        logger.warning(
+            "DATABASE_URL is not set; falling back to a local SQLite "
+            "file. Uploaded documents will reset on redeploy/restart. "
+            "Set DATABASE_URL for durable storage."
+        )
+    if _on_render():
+        return "sqlite:////tmp/documind.db"
+    return "sqlite:///./documind.db"
 
 
 def _normalize_database_url(url: str) -> str:
@@ -51,38 +93,43 @@ def get_engine():
     Returns:
         SQLAlchemy engine instance
         
-    Raises:
-        ValueError: If database URL not configured
     """
     global _engine
     
     if _engine is not None:
         return _engine
     
-    database_url = settings.database_url
-    if not database_url:
-        raise ValueError(
-            "DATABASE_URL is not configured. "
-            "Set DATABASE_URL environment variable. "
-            "Local dev example: 'sqlite:///./documind.db'. "
-            "Production (Render PostgreSQL) example: 'postgresql://user:password@host:5432/documind'. "
-            "On Render, add a PostgreSQL instance and set DATABASE_URL in render.yaml envVars. "
-            "Never hardcode credentials in source code."
-        )
+    database_url = _normalize_database_url(resolve_database_url())
+    is_sqlite = database_url.startswith("sqlite:")
 
-    database_url = _normalize_database_url(database_url)
-    
+    if is_sqlite:
+        # Make sure the parent directory of the SQLite file exists.
+        sqlite_path = database_url[len("sqlite:///"):]
+        if sqlite_path and sqlite_path != ":memory:":
+            Path(sqlite_path).expanduser().parent.mkdir(
+                parents=True, exist_ok=True
+            )
+
     try:
         logger.info(f"Creating database engine for: {_safe_db_label(database_url)}")
-        
+
         # Create engine (use NullPool to avoid connection pool issues in development)
         _engine = create_engine(
             database_url,
             echo=settings.debug,  # Log SQL statements in debug mode
             pool_pre_ping=True,  # Verify connections before using
-            poolclass=NullPool if settings.env == "development" else None,
+            poolclass=NullPool
+            if (settings.env == "development" or is_sqlite)
+            else None,
+            # FastAPI serves requests from multiple threads.
+            connect_args={"check_same_thread": False} if is_sqlite else {},
         )
-        
+
+        # Create tables now (idempotent). Startup init runs as a
+        # background task, so without this the first upload/login after
+        # a cold start can race it and fail with "no such table".
+        Base.metadata.create_all(bind=_engine)
+
         logger.info("Database engine created successfully")
         return _engine
         

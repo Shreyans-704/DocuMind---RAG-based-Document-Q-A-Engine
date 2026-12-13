@@ -21,24 +21,27 @@ export default function UploadPage() {
   };
 
   return (
-    <div className='min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100'>
+    <div className='min-h-screen bg-gradient-to-br from-slate-50 via-indigo-50 to-violet-100'>
       {/* Header */}
-      <header className='bg-white shadow-sm border-b border-gray-200'>
-        <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center'>
-          <div>
-            <h1 className='text-2xl font-bold text-gray-900'>DocuMind</h1>
-            <p className='text-sm text-gray-600 mt-1'>AI-Powered Document Q&A</p>
+      <header className='sticky top-0 z-10 bg-white/80 backdrop-blur border-b border-gray-200/70'>
+        <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex justify-between items-center'>
+          <div className='flex items-center gap-3'>
+            <span className='grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-lg font-bold text-white shadow-sm'>D</span>
+            <div>
+              <h1 className='text-xl font-bold tracking-tight text-gray-900 leading-tight'>DocuMind</h1>
+              <p className='text-xs text-gray-500'>AI-Powered Document Q&A</p>
+            </div>
           </div>
-          <nav className='flex gap-4'>
+          <nav className='flex gap-1 rounded-full bg-gray-100 p-1'>
             <Link
               href='/upload'
-              className='px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900'
+              className='px-4 py-1.5 text-sm font-medium rounded-full bg-white text-gray-900 shadow-sm'
             >
               Upload
             </Link>
             <Link
               href='/chat'
-              className='px-4 py-2 text-sm font-medium text-blue-600 hover:text-blue-700'
+              className='px-4 py-1.5 text-sm font-medium rounded-full text-gray-600 hover:text-gray-900'
             >
               Chat
             </Link>
@@ -51,13 +54,14 @@ export default function UploadPage() {
         <div className='grid grid-cols-1 lg:grid-cols-3 gap-8'>
           {/* Upload section */}
           <div className='lg:col-span-2'>
-            <div className='bg-white rounded-lg border border-gray-200 shadow-sm p-6'>
+            <div className='bg-white rounded-2xl border border-gray-200/80 shadow-sm p-6 sm:p-8'>
               <div className='mb-6'>
-                <h2 className='text-xl font-semibold text-gray-900'>
-                  Upload Documents
+                <h2 className='text-2xl font-bold tracking-tight text-gray-900'>
+                  Chat with your PDF
                 </h2>
                 <p className='text-sm text-gray-600 mt-2'>
-                  Upload PDF files to analyze and ask questions about their content.
+                  Upload a document, then ask anything about it. Answers come
+                  from your PDF, with sources.
                 </p>
               </div>
 
@@ -67,10 +71,10 @@ export default function UploadPage() {
               />
 
               {/* Quick tips */}
-              <div className='mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200'>
-                <h3 className='text-sm font-semibold text-blue-900'>Tips:</h3>
-                <ul className='text-sm text-blue-800 mt-2 space-y-1'>
-                  <li>• Upload PDF documents up to 100MB</li>
+              <div className='mt-6 p-4 bg-indigo-50/70 rounded-2xl border border-indigo-100'>
+                <h3 className='text-sm font-semibold text-indigo-900'>Tips:</h3>
+                <ul className='text-sm text-indigo-800 mt-2 space-y-1'>
+                  <li>• Upload PDF documents up to 25MB</li>
                   <li>• You can upload multiple documents at once</li>
                   <li>• Processing typically takes 1-2 minutes per document</li>
                   <li>• Once processed, you can start asking questions</li>
@@ -87,6 +91,9 @@ export default function UploadPage() {
                   <p className='text-xs text-green-700 mt-1'>
                     Processing will complete shortly. Go to Chat to start asking questions.
                   </p>
+                  <Link href='/chat' className='mt-3 inline-block rounded-full bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700 transition-colors'>
+                    Start asking questions →
+                  </Link>
                 </div>
               )}
 

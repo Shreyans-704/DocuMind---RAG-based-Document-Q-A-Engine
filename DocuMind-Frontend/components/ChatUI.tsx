@@ -44,14 +44,22 @@ export function ChatUI({
   };
 
   return (
-    <div className='flex flex-col h-[600px] bg-white rounded-lg border border-gray-200 shadow-sm'>
+    <div className='flex flex-col h-[600px] bg-white rounded-2xl border border-gray-200/80 shadow-sm overflow-hidden'>
       {/* Messages container */}
       <div className='flex-1 overflow-y-auto p-4 space-y-4'>
         {messages.length === 0 ? (
           <div className='flex items-center justify-center h-full text-gray-500'>
-            <div className='text-center'>
-              <p className='text-lg font-medium'>No messages yet</p>
-              <p className='text-sm'>Ask a question to get started</p>
+            <div className='text-center px-4'>
+              <p className='text-lg font-semibold text-gray-800'>Ask anything about this document</p>
+              <p className='text-sm mt-1'>Try one of these to get started</p>
+              <div className='mt-4 flex flex-wrap justify-center gap-2'>
+                {['Summarise this document', 'What are the key points?', 'Explain it in simple words'].map((q) => (
+                  <button key={q} type='button' onClick={() => onSendMessage(q)}
+                    className='rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm text-indigo-700 hover:bg-indigo-100 transition-colors'>
+                    {q}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
@@ -63,10 +71,10 @@ export function ChatUI({
               }`}
             >
               <div
-                className={`max-w-xs lg:max-w-md xl:max-w-lg px-4 py-2 rounded-lg ${
+                className={`max-w-xs lg:max-w-md xl:max-w-lg px-4 py-2.5 rounded-2xl leading-relaxed ${
                   msg.role === 'user'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-900'
+                    ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white rounded-br-md'
+                    : 'bg-slate-100 text-gray-900 rounded-bl-md'
                 }`}
               >
                 <p className='text-sm break-words whitespace-pre-wrap'>
@@ -126,14 +134,14 @@ export function ChatUI({
             type='text'
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder='Ask a question...'
+            placeholder='Ask a question about your document...'
             disabled={isLoading || isSending}
-            className='flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500 text-black placeholder-gray-400'
+            className='flex-1 px-5 py-3 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent disabled:bg-gray-50 disabled:text-gray-500 text-black placeholder-gray-400'
           />
           <button
             type='submit'
             disabled={!input.trim() || isLoading || isSending}
-            className='px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors'
+            className='px-6 py-3 bg-indigo-600 text-white font-medium rounded-full hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors'
           >
             {isSending ? 'Sending...' : 'Send'}
           </button>

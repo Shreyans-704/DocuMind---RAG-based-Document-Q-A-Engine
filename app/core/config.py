@@ -3,9 +3,13 @@ Application configuration management.
 Loads settings from environment variables using Pydantic v1.
 """
 
+import logging
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 try:
     # Pydantic v1 (as pinned in requirements.txt)
     from pydantic import BaseSettings
@@ -89,9 +93,28 @@ class Settings(BaseSettings):
         extra = "allow"
 
 
+def _on_render() -> bool:
+    """True when running on Render (it injects these env vars)."""
+    return bool(
+        os.getenv("RENDER")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or os.getenv("RENDER_SERVICE_ID")
+    )
+
+
 @lru_cache()
 def get_settings() -> Settings:
     settings = Settings()
+
+    if _on_render():
+        # A manually-created Render service may have no ENV/DEBUG set at
+        # all. That used to boot this app in development mode with
+        # debug=True, leaking full tracebacks to browsers. On Render it
+        # is production by definition, so never run debug there.
+        if "ENV" not in os.environ:
+            settings.env = "production"
+        settings.debug = False
+
     # Fail fast on placeholder secrets in production (public defaults would
     # allow forged JWTs). Development keeps convenient defaults.
     if settings.env == "production" and settings.jwt_secret_key in {
@@ -99,8 +122,20 @@ def get_settings() -> Settings:
         "change-me-in-production-use-openssl-rand-hex-32",
         "your-super-secret-key-change-in-production",
     }:
-        raise RuntimeError(
-            "JWT_SECRET_KEY uses a placeholder value in production. "
-            "Set a real JWT_SECRET_KEY secret (e.g. openssl rand -hex 32)."
-        )
+        if _on_render():
+            # Do not crash the deployed demo, and do not keep a public
+            # forgeable secret either: use a random per-process secret.
+            # Tokens stop working on restart until a real JWT_SECRET_KEY
+            # is set in the Render dashboard.
+            settings.jwt_secret_key = secrets.token_hex(32)
+            logger.warning(
+                "JWT_SECRET_KEY is not set on Render; using a random "
+                "per-process secret. Set JWT_SECRET_KEY in the Render "
+                "dashboard for stable logins."
+            )
+        else:
+            raise RuntimeError(
+                "JWT_SECRET_KEY uses a placeholder value in production. "
+                "Set a real JWT_SECRET_KEY secret (e.g. openssl rand -hex 32)."
+            )
     return settings

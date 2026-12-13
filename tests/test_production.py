@@ -235,14 +235,17 @@ def test_health_reports_connected_services():
     assert body["status"] in ("healthy", "degraded")
 
 
-def test_health_degraded_without_database():
+def test_health_sqlite_fallback_without_database_url():
+    # No DATABASE_URL (the deployed Render service had none) must not
+    # 500 uploads: the app falls back to a local SQLite file and
+    # health reports it honestly as ephemeral fallback storage.
     import app.main as main
     saved = main.settings.database_url
     main.settings.database_url = None
     try:
         body = _client().get("/health").json()
-        assert body["status"] == "degraded"
-        assert body["database"]["status"] == "not_configured"
+        assert body["database"]["status"] == "connected"
+        assert body["database"]["storage"] == "sqlite-fallback-ephemeral"
     finally:
         main.settings.database_url = saved
 

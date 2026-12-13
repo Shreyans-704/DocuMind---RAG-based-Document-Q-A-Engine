@@ -94,7 +94,7 @@ Backend (see `.env.example` for the full template):
 |---|---|---|---|
 | `ENV` | no | `development` | `production` on Render |
 | `HOST` / `PORT` | no | `0.0.0.0` / `8000` | Render injects `$PORT`; never set it manually there |
-| `DATABASE_URL` | **yes** | — | Render: injected from PostgreSQL (`fromDatabase`). Local: `sqlite:///./documind.db` or local Postgres URL. Supports `postgres://` scheme |
+| `DATABASE_URL` | no | SQLite fallback | Render: injected from PostgreSQL (`fromDatabase`) for durable storage. If unset, the app falls back to a local SQLite file (`/tmp/documind.db` on Render, ephemeral) so upload + Q&A still work. Supports `postgres://` scheme |
 | `FRONTEND_URL` | prod | — | Extra CORS origins (comma-separated); production Vercel URL is built in |
 | `JWT_SECRET_KEY` | prod | placeholder (dev only) | **Production refuses to boot with a placeholder** — set via `openssl rand -hex 32` |
 | `GEMINI_API_KEY` | **yes** | — | Server-side secret only. Never `NEXT_PUBLIC_*`, never logged, never in responses |
@@ -175,7 +175,7 @@ Set `NEXT_PUBLIC_API_URL` to the Render backend URL in the Vercel project settin
 
 | Symptom | Cause / fix |
 |---|---|
-| `DATABASE_URL is not configured` | Set it (see `.env.example`); on Render check the `fromDatabase` binding |
+| Uploads reset after a redeploy | `DATABASE_URL` is unset, so the ephemeral SQLite fallback is in use (`/health` shows `sqlite-fallback-ephemeral`). Set it from Render PostgreSQL for durable storage |
 | `AI service is not configured` (503) | `GEMINI_API_KEY` missing server-side |
 | `Configured AI model is unavailable` (503) | Model retired — update `GEMINI_MODEL` (list via API) |
 | `AI service timed out` (504) / quota (503) | Upstream flakiness — retry; check quota |
